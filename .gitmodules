@@ -1,3 +1,8 @@
 [submodule "libcapwap"]
 	path = libcapwap
 	url = git@github.com:roachme/libcapwap.git
+	branch = main
+[submodule "common"]
+	path = common
+	url = git@github.com:roachme/capwap-common.git
+	branch = main
