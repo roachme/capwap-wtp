@@ -26,14 +26,16 @@ endef
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
 	$(CP) /src/wtp/* $(PKG_BUILD_DIR)/
+	find $(PKG_BUILD_DIR) \( -name '*.o' -o -name '*.a' \) -delete
+	rm -rf $(PKG_BUILD_DIR)/build
 endef
 
 define Build/Compile
 	$(MAKE) -C $(PKG_BUILD_DIR) \
 		CC="$(TARGET_CC)" \
 		AR="$(TARGET_AR)" \
-		CFLAGS="$(TARGET_CFLAGS) -DUSE_OPENWRT" \
-		LDFLAGS="$(TARGET_LDFLAGS) -luci -lubox -liwinfo" \
+		CFLAGS="$(TARGET_CFLAGS) $(TARGET_CPPFLAGS) -I$(STAGING_DIR)/usr/include -DUSE_OPENWRT" \
+		LDFLAGS="$(TARGET_LDFLAGS) -L$(STAGING_DIR)/usr/lib" \
 		PLATFORM=openwrt
 endef
 
