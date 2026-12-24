@@ -1,0 +1,3 @@
+[submodule "libcapwap"]
+	path = libcapwap
+	url = git@github.com:roachme/libcapwap.git
