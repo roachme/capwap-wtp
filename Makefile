@@ -2,32 +2,41 @@
 
 export BUILD_DIR := $(CURDIR)/build
 
-CC=gcc
-MAKE=make
+CC ?= gcc
 BUILD_TYPE ?= debug
-BUILD_DIR := $(CURDIR)/build
-PROGRAM=wtp
-LIBCAPWAP=$(BUILD_DIR)/libcapwap.a
-LIBCOMMON_OS=$(BUILD_DIR)/libcommon.a
+PROGRAM = wtp
+LIBCAPWAP = $(BUILD_DIR)/libcapwap.a
+LIBCOMMON = $(BUILD_DIR)/libcommon.a
 
-DEPS=$(wildcard src/*.h common/*.h)
-SRCS=$(wildcard src/*.c common/*.c)
-OBJS=$(patsubst %.c, %.o, $(SRCS))
-#LFLAGS=-lconfig
-CFLAGS=-I libcapwap/src -I libcapwap/include/capwap -Wall -fbounds-check -Wpedantic -Wextra
+DEPS = $(wildcard src/*.h)
+SRCS = $(wildcard src/*.c)
+OBJS = $(SRCS:.c=.o)
 
-all: $(PROGRAM)
+#LDLIBS = -lconfig
+CFLAGS = -I../libcapwap/src -I../libcapwap/include/capwap -Wall -fbounds-check -Wpedantic -Wextra
 
-init:
-	mkdir -p build
+.PHONY: all clean libcapwap common re
 
-libcapwap: init
+all: $(BUILD_DIR)/$(PROGRAM)
+
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
+
+$(LIBCAPWAP): | $(BUILD_DIR)
 	$(MAKE) -C libcapwap
 
+$(LIBCOMMON): | $(BUILD_DIR)
+	$(MAKE) -C common
+
 %.o: %.c $(DEPS)
-	$(CC) -c -o $@ $< $(CFLAGS) -DVERSION=\"$(VERSION)\" -DPWDFILE=\"$(PWDFILE)\"
+	$(CC) $(CFLAGS) -DVERSION=\"$(VERSION)\" -DPWDFILE=\"$(PWDFILE)\" -c -o $@ $<
 
-$(PROGRAM): libcapwap $(OBJS)
-	echo $(OBJS)
-	$(CC) -o $(BUILD_DIR)/$@ $^ $(LFLAGS) $(LIBCAPWAP) $(LIBCOMMON_OS)
+$(BUILD_DIR)/$(PROGRAM): $(OBJS) $(LIBCAPWAP) $(LIBCOMMON) | $(BUILD_DIR)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBCAPWAP) $(LIBCOMMON) $(LDLIBS)
 
+clean:
+	rm -rf $(OBJS) $(BUILD_DIR)
+	$(MAKE) -C libcapwap clean
+	$(MAKE) -C common clean
+
+re: clean $(BUILD_DIR)/$(PROGRAM)
