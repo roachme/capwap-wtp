@@ -12,7 +12,7 @@ define Package/capwap-wtp
   SECTION:=net
   CATEGORY:=Network
   TITLE:=CAPWAP Wireless Termination Point (WTP) Daemon
-  DEPENDS:=+libuci +libubox +libiwinfo +libopenssl
+  DEPENDS:=+libuci +libubox +libiwinfo +libopenssl +libpcap
 endef
 
 define Package/capwap-wtp/description
@@ -39,7 +39,7 @@ endef
 
 define Package/capwap-wtp/install
 	$(INSTALL_DIR) $(1)/usr/sbin
-	$(INSTALL_BIN) $(PKG_BUILD_DIR)/wtp $(1)/usr/sbin/wtp
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/build/wtp $(1)/usr/sbin/wtp
 
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) $(PKG_BUILD_DIR)/config/capwap-wtp $(1)/etc/config/capwap-wtp

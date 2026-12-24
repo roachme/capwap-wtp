@@ -9,18 +9,16 @@ IMAGE_TAG="${SDK_IMAGE##*:}"
 CACHE_DIR="${SCRIPT_DIR}/.cache/${IMAGE_TAG}"
 OUT_DIR="${SCRIPT_DIR}/bin"
 
-# Wipe any previously masked staging_dir cache if it exists
-rm -rf "${CACHE_DIR}/staging_dir"
+# Remove stale build_dir / staging caches that masked SDK prebuilt files
+rm -rf "${CACHE_DIR}/build_dir" "${CACHE_DIR}/staging_dir" "${CACHE_DIR}/staging_packages"
 
 mkdir -p \
   "${OUT_DIR}" \
   "${CACHE_DIR}/dl" \
-  "${CACHE_DIR}/feeds" \
-  "${CACHE_DIR}/build_dir" \
-  "${CACHE_DIR}/staging_packages"
+  "${CACHE_DIR}/feeds"
 
 echo "==> Building capwap-wtp .ipk using ${SDK_IMAGE}"
-echo "==> Using host build cache: ${CACHE_DIR}"
+echo "==> Using host cache: ${CACHE_DIR}"
 
 docker run --rm \
   --user "$(id -u):$(id -g)" \
@@ -29,8 +27,6 @@ docker run --rm \
   -v "${OUT_DIR}:/out" \
   -v "${CACHE_DIR}/dl:/builder/dl" \
   -v "${CACHE_DIR}/feeds:/builder/feeds" \
-  -v "${CACHE_DIR}/build_dir:/builder/build_dir" \
-  -v "${CACHE_DIR}/staging_packages:/builder/staging_dir/packages" \
   "${SDK_IMAGE}" \
   bash -c '
     set -euo pipefail
@@ -39,17 +35,24 @@ docker run --rm \
       cp feeds.conf.default feeds.conf
     fi
 
-    if [ ! -d "feeds/packages/libs/libuci" ] && [ ! -d "package/feeds/packages/libuci" ]; then
+    if [ ! -d "feeds/packages/libs/libuci" ]; then
       echo "--> Initializing OpenWrt feeds (first run)..."
       ./scripts/feeds update base packages
-      ./scripts/feeds install libuci libubox libiwinfo openssl
     else
       echo "--> Reusing cached feeds from host..."
-      ./scripts/feeds install -a -p base -p packages >/dev/null 2>&1 || true
-      ./scripts/feeds install libuci libubox libiwinfo openssl
     fi
 
-    echo "--> Configuring SDK..."
+    ./scripts/feeds install libuci libubox libiwinfo openssl
+
+    echo "--> Configuring SDK (userspace packages only)..."
+    cat <<EOF > .config
+CONFIG_TARGET_x86=y
+CONFIG_TARGET_x86_64=y
+CONFIG_ALL_NONSHARED=n
+CONFIG_ALL_KMODS=n
+CONFIG_ALL=n
+CONFIG_PACKAGE_capwap-wtp=m
+EOF
     make defconfig
 
     echo "--> Compiling capwap-wtp..."

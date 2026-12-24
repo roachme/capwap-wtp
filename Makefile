@@ -8,12 +8,14 @@ PROGRAM = wtp
 LIBCAPWAP = $(BUILD_DIR)/libcapwap.a
 LIBCOMMON = $(BUILD_DIR)/libcommon.a
 
+
 DEPS = $(wildcard src/*.h)
 SRCS = $(wildcard src/*.c)
 OBJS = $(SRCS:.c=.o)
 
 #LDLIBS = -lconfig
-CFLAGS = -I../libcapwap/src -I../libcapwap/include/capwap -Wall -fbounds-check -Wpedantic -Wextra
+CFLAGS = -I libcapwap/include/capwap -I../libcapwap/include/capwap -Wall -fbounds-check -Wpedantic -Wextra
+
 
 .PHONY: all clean libcapwap common re
 
