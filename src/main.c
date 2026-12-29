@@ -271,14 +271,26 @@ static capwap_state_t handle_join(wtp_session_t *wtp)
 }
 
 /* Reports radio 1's current TX power and supported levels (RFC 5416 §4.6.19,
- * §4.6.20). If the radio can't be read, the elements are left out. */
+ * §4.6.20). Radios can come up a few seconds after the daemon starts, so the
+ * radio is polled for up to TX_POWER_WAIT_SECONDS. If it still can't be read,
+ * the elements are left out. */
+#define TX_POWER_WAIT_SECONDS 15
+
 static void fill_tx_power(cw_config_status_req_t *req)
 {
     char ifname[16];
     wtp_radio_tx_power_t p;
+    int attempt;
 
-    if (wtp_radio_get_ifname(1, ifname, sizeof(ifname)) != 0 ||
-        wtp_radio_get_tx_power(ifname, &p) != 0) {
+    for (attempt = 0; attempt < TX_POWER_WAIT_SECONDS; attempt++) {
+        if (wtp_radio_get_ifname(1, ifname, sizeof(ifname)) == 0 &&
+            wtp_radio_get_tx_power(ifname, &p) == 0)
+            break;
+        if (attempt == 0)
+            CW_LOG_I("waiting for radio 1 before reporting TX power");
+        sleep(1);
+    }
+    if (attempt == TX_POWER_WAIT_SECONDS) {
         CW_LOG_W("radio 1 TX power unavailable; not reported");
         return;
     }
