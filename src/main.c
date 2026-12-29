@@ -304,6 +304,7 @@ static void fill_tx_power(cw_config_status_req_t *req)
     for (uint16_t i = 0; i < p.num_levels; i++)
         req->tx_power_levels[0].power_level[i] = p.levels[i];
     req->tx_power_level_count = 1;
+    CW_LOG_I("radio 1 TX power %u dBm, %u levels reported", p.tx_power, p.num_levels);
 }
 
 static capwap_state_t handle_configure(wtp_session_t *wtp)
