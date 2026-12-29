@@ -13,7 +13,7 @@ DEPS = $(wildcard src/*.h)
 SRCS = $(wildcard src/*.c)
 OBJS = $(SRCS:.c=.o)
 
-#LDLIBS = -lconfig
+LDLIBS = -luci
 CFLAGS = -I libcapwap/include/capwap -I../libcapwap/include/capwap -Wall -fbounds-check -Wpedantic -Wextra
 
 

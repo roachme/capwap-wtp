@@ -15,9 +15,7 @@
 #include "../libcapwap/src/common.h"
 #include "../common/tap.h"
 #include "../libcapwap/include/capwap/capwap.h"
-
-#define AC_SERVER_IP    "127.0.0.1"
-#define CW_CTRL_PORT    5246
+#include "config.h"
 
 /* Data-plane state of a WTP session (RFC 5415 §4.6.2). A WTP is Unbound before
  * the binding keep-alive succeeds, Bound once it does, and Dead after the
@@ -377,7 +375,7 @@ static int wtp_send_echo(wtp_session_t *wtp)
  *   control socket (echo + control responses),
  *   data socket     (frames from the AC  -> write to the WTP-side TAP),
  *   TAP fd          (frames from the wired side -> encapsulate -> AC).
- * A WTP without a configured TAP (CW_WTP_TAP unset) keeps the old synthetic
+ * A WTP without a configured TAP (tap unset) keeps the old synthetic
  * demo traffic so the daemon still exercises the data path in a plain lab.
  *
  * Returns the next control-plane state (CW_STATE_RUN, or CW_STATE_RESET if a
@@ -530,7 +528,7 @@ static capwap_state_t handle_run(wtp_session_t *wtp)
     }
 }
 
-/* Synthetic demo frame used only when no CW_WTP_TAP is configured. */
+/* Synthetic demo frame used only when no tap is configured. */
 static void wtp_send_synthetic_frame(wtp_session_t *wtp)
 {
     uint8_t dummy_eth_frame[] = {
@@ -623,27 +621,22 @@ static int open_udp_client(const char *ip, uint16_t port, uint16_t src_port)
 
 int main(void)
 {
-    /* AC address and control port are runtime-configurable so one binary runs
-     * on a host, in Docker, or on OpenWrt without a rebuild. CW_AC_IP is the
-     * controller's reachable address; CW_AC_PORT overrides the 5246 default. */
-    const char *ac_ip = getenv("CW_AC_IP");
-    if (!ac_ip || ac_ip[0] == '\0')
-        ac_ip = AC_SERVER_IP;
-    const char *ac_port_env = getenv("CW_AC_PORT");
-    int  ac_port = (ac_port_env && atoi(ac_port_env) > 0)
-                       ? atoi(ac_port_env) : CW_CTRL_PORT;
-    /* Optional explicit local source ports so two WTPs on one host netns are
-     * distinct AC peers: CW_SRC_CTRL and CW_SRC_DATA (default 0 = ephemeral). */
-    const char *src_ctrl_env = getenv("CW_SRC_CTRL");
-    const char *src_data_env = getenv("CW_SRC_DATA");
-    uint16_t src_ctrl = src_ctrl_env ? (uint16_t)atoi(src_ctrl_env) : 0;
-    uint16_t src_data = src_data_env ? (uint16_t)atoi(src_data_env) : 0;
+    /* Runtime settings come from /etc/config/capwap (UCI), so one binary runs
+     * on a host, in Docker, or on OpenWrt without a rebuild. */
+    wtp_config_t cfg;
+    int cfg_rc = wtp_config_load(&cfg);
     CW_LOG_INIT("WTP");
+    cw_log_set_debug(cfg.debug);
+    if (cfg_rc < 0)
+        CW_LOG_W("cannot read /etc/config/capwap, using built-in defaults");
+
+    const char *ac_ip = cfg.ac_ip;
+    int  ac_port = cfg.ac_port;
 
     CW_LOG_I("Connecting to AC %s:%d", ac_ip, ac_port);
 
-    int ctrl_sock = open_udp_client(ac_ip, ac_port, src_ctrl);
-    int data_sock = open_udp_client(ac_ip, CW_DATA_PORT, src_data); /* 5247 */
+    int ctrl_sock = open_udp_client(ac_ip, ac_port, 0);
+    int data_sock = open_udp_client(ac_ip, cfg.data_port, 0);
 
     if (ctrl_sock < 0 || data_sock < 0) {
         CW_LOG_E("socket setup");
@@ -651,11 +644,6 @@ int main(void)
         if (data_sock >= 0) close(data_sock);
         return 1;
     }
-    /* WTP name is configurable so multiple WTPs can join one AC as distinct
-     * peers (CW_WTP_NAME, e.g. "WTP-AP-02"). Defaults to WTP-AP-01. */
-    const char *wtp_name_env = getenv("CW_WTP_NAME");
-    if (!wtp_name_env)
-        wtp_name_env = "WTP-AP-01";
     wtp_session_t wtp = {
         .ctrl_sock     = ctrl_sock,
         .data_sock     = data_sock,
@@ -671,31 +659,24 @@ int main(void)
         .frames_tx     = 0,
         .frames_rx     = 0,
     };
-    snprintf(wtp.wtp_name, sizeof(wtp.wtp_name), "%s", wtp_name_env);
+    snprintf(wtp.wtp_name, sizeof(wtp.wtp_name), "%s", cfg.wtp_name);
     /* Session ID must be unique per WTP so the AC can tell keep-alives apart
-     * and bind each data flow to the right peer. Derived from a seed (last
-     * byte = CW_WTP_ID, default 1) so byte[0..14] stay stable while byte[15]
-     * varies per instance. */
-    {
-        unsigned seed = 1;
-        const char *seed_env = getenv("CW_WTP_ID");
-        if (seed_env)
-            seed = (unsigned)strtoul(seed_env, NULL, 10) & 0xFF;
-        for (int i = 0; i < 16; i++)
-            wtp.session_id[i] = (uint8_t)((i + 1) ^ seed);
-    }
+     * and bind each data flow to the right peer. Derived from the WTP id (last
+     * byte) so byte[0..14] stay stable while byte[15] varies per instance. */
+    for (int i = 0; i < 16; i++)
+        wtp.session_id[i] = (uint8_t)((i + 1) ^ cfg.wtp_id);
 
-    /* Optional WTP-side TAP/bridge endpoint (CW_WTP_TAP). With it, RUN-state
+    /* Optional WTP-side TAP/bridge endpoint (tap). With it, RUN-state
      * frames are captured from and injected into a real interface instead of
      * the synthetic demo frame. Degrades to synthetic mode if unavailable. */
-    const char *wtp_tap = getenv("CW_WTP_TAP");
-    if (wtp_tap && wtp_tap[0] != '\0') {
+    const char *wtp_tap = cfg.tap;
+    if (wtp_tap[0] != '\0') {
         char ifname[IFNAMSIZ];
         wtp.tap_fd = tap_open(wtp_tap, ifname, sizeof(ifname));
         if (wtp.tap_fd >= 0)
             CW_LOG_I("Data plane bridged to WTP-side TAP '%s'", ifname);
         else
-            CW_LOG_W("CW_WTP_TAP=%s set but TAP unavailable; using synthetic data", wtp_tap);
+            CW_LOG_W("tap %s set but TAP unavailable; using synthetic data", wtp_tap);
     }
 
     while (1) {
