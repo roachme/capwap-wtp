@@ -9,11 +9,16 @@ LIBCAPWAP = $(BUILD_DIR)/libcapwap.a
 LIBCOMMON = $(BUILD_DIR)/libcommon.a
 
 
-DEPS = $(wildcard src/*.h)
-SRCS = $(wildcard src/*.c)
+PLATFORM ?= linux
+
+DEPS = $(wildcard src/*.h) $(wildcard src/platform/*.h)
+SRCS = $(wildcard src/*.c) src/platform/$(PLATFORM).c
 OBJS = $(SRCS:.c=.o)
 
 LDLIBS = -luci
+ifeq ($(PLATFORM),openwrt)
+LDLIBS += -lubus -lubox
+endif
 CFLAGS = -I libcapwap/include/capwap -I../libcapwap/include/capwap -Wall -fbounds-check -Wpedantic -Wextra
 
 
