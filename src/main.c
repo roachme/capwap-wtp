@@ -186,7 +186,7 @@ static capwap_state_t handle_discovery(wtp_session_t *wtp)
     cw_discovery_request_put(&tx, &req);
     cw_ctrl_hdr_patch_len(&tx, ctrl_start);
 
-    CW_LOG_I("-> ---- Sending Discovery Request (seq=%u)", wtp->seq_num);
+    CW_LOG_I("Sending Discovery Request (seq=%u)", wtp->seq_num);
     if (send_and_recv(wtp, &tx, CW_CTRL_MSG_DISCOVERY_RES, &rx, rx_buf, sizeof(rx_buf)) < 0) {
         /* Protocol retry (RFC 5415 §4.8.5): wait DiscoveryInterval and try again,
          * up to MaxDiscoveries. Exhausting them drops the WTP into Sulking. */
