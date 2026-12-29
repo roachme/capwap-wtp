@@ -16,6 +16,7 @@
 #include "../common/tap.h"
 #include "../libcapwap/include/capwap/capwap.h"
 #include "config.h"
+#include "platform/platform.h"
 
 /* Data-plane state of a WTP session (RFC 5415 §4.6.2). A WTP is Unbound before
  * the binding keep-alive succeeds, Bound once it does, and Dead after the
@@ -269,6 +270,30 @@ static capwap_state_t handle_join(wtp_session_t *wtp)
     return CW_STATE_CONFIGURE;
 }
 
+/* Reports radio 1's current TX power and supported levels (RFC 5416 §4.6.19,
+ * §4.6.20). If the radio can't be read, the elements are left out. */
+static void fill_tx_power(cw_config_status_req_t *req)
+{
+    char ifname[16];
+    wtp_radio_tx_power_t p;
+
+    if (wtp_radio_get_ifname(1, ifname, sizeof(ifname)) != 0 ||
+        wtp_radio_get_tx_power(ifname, &p) != 0) {
+        CW_LOG_W("radio 1 TX power unavailable; not reported");
+        return;
+    }
+
+    req->tx_powers[0].radio_id = 1;
+    req->tx_powers[0].tx_power = p.tx_power;
+    req->tx_power_count = 1;
+
+    req->tx_power_levels[0].radio_id = 1;
+    req->tx_power_levels[0].num_levels = p.num_levels;
+    for (uint16_t i = 0; i < p.num_levels; i++)
+        req->tx_power_levels[0].power_level[i] = p.levels[i];
+    req->tx_power_level_count = 1;
+}
+
 static capwap_state_t handle_configure(wtp_session_t *wtp)
 {
     uint8_t tx_buf[CW_PACKET_SIZE], rx_buf[CW_PACKET_SIZE];
@@ -283,6 +308,7 @@ static capwap_state_t handle_configure(wtp_session_t *wtp)
         .radios[0]        = { .radio_id = 1, .radio_type = 0x04 | 0x08 },
     };
     strncpy(req.ac_name, wtp->ac_name, sizeof(req.ac_name) - 1);
+    fill_tx_power(&req);
 
     wtp->seq_num++;
     cw_buf_init(&tx, tx_buf, sizeof(tx_buf));
