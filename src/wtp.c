@@ -18,6 +18,34 @@
 #include "config.h"
 #include "openwrt.h"
 
+/* Reports radio 1's current TX power and supported levels (RFC 5416 §4.6.19,
+ * §4.6.20). Radios can come up a few seconds after the daemon starts, so the
+ * radio is polled for up to TX_POWER_WAIT_SECONDS. If it still can't be read,
+ * the elements are left out. */
+#define TX_POWER_WAIT_SECONDS 15
+
+#define CFG_INIT() {                    \
+    .debug = true,                      \
+    .ctrl_port = CW_CTRL_UDP_PORT,      \
+    .data_port = CW_DATA_UDP_PORT,      \
+}
+
+#define WTP_INIT() {                    \
+    .ctrl_sock     = -1,                \
+    .data_sock     = -1,                \
+    .tap_fd        = -1,                \
+    .state         = CW_STATE_START,    \
+    .seq_num       = 0,                 \
+    .echo_interval = 2,                 \
+    .discovery_attempts = 0,            \
+    .data_state    = DATA_UNBOUND,      \
+    .last_ka_rx_ms = 0,                 \
+    .last_ka_tx_ms = 0,                 \
+    .last_echo_ms  = 0,                 \
+    .frames_tx     = 0,                 \
+    .frames_rx     = 0,                 \
+}
+
 /* Data-plane state of a WTP session (RFC 5415 §4.6.2). A WTP is Unbound before
  * the binding keep-alive succeeds, Bound once it does, and Dead after the
  * channel is silent past DataChannelDeadInterval. Frames are only bridged in
@@ -216,9 +244,10 @@ static capwap_state_t handle_discovery(wtp_session_t *wtp)
 
 static capwap_state_t handle_join(wtp_session_t *wtp)
 {
-    uint8_t tx_buf[CW_PACKET_SIZE], rx_buf[CW_PACKET_SIZE];
     cw_buf_t tx, rx;
     size_t ctrl_start;
+    cw_join_response_t resp;
+    uint8_t tx_buf[CW_PACKET_SIZE], rx_buf[CW_PACKET_SIZE];
 
     cw_join_request_t req = {
         .location_data     = "my fridge",
@@ -257,7 +286,6 @@ static capwap_state_t handle_join(wtp_session_t *wtp)
     if (send_and_recv(wtp, &tx, CW_CTRL_MSG_JOIN_RES, &rx, rx_buf, sizeof(rx_buf)) < 0)
         return CW_STATE_RESET;
 
-    cw_join_response_t resp;
     if (cw_join_response_get(&rx, &resp) < 0 || resp.result_code != 0) {
         CW_LOG_E("Join failed (result=%u)", resp.result_code);
         return CW_STATE_RESET;
@@ -267,12 +295,6 @@ static capwap_state_t handle_join(wtp_session_t *wtp)
     CW_LOG_I("<- Joined AC '%s' successfully!", wtp->ac_name);
     return CW_STATE_CONFIGURE;
 }
-
-/* Reports radio 1's current TX power and supported levels (RFC 5416 §4.6.19,
- * §4.6.20). Radios can come up a few seconds after the daemon starts, so the
- * radio is polled for up to TX_POWER_WAIT_SECONDS. If it still can't be read,
- * the elements are left out. */
-#define TX_POWER_WAIT_SECONDS 15
 
 static void fill_tx_power(cw_config_status_req_t *req)
 {
@@ -663,27 +685,10 @@ static int open_udp_client(const char *ip, uint16_t port, uint16_t src_port)
 
 int main(void)
 {
-    wtp_config_t cfg = {
-        .debug = true,
-        .ctrl_port = CW_CTRL_UDP_PORT,
-        .data_port = CW_DATA_UDP_PORT,
-    };
-    wtp_session_t wtp = {
-        .ctrl_sock     = -1,
-        .data_sock     = -1,
-        .tap_fd        = -1,
-        .state         = CW_STATE_START,
-        .seq_num       = 0,
-        .echo_interval = 2,
-        .discovery_attempts = 0,
-        .data_state    = DATA_UNBOUND,
-        .last_ka_rx_ms = 0,
-        .last_ka_tx_ms = 0,
-        .last_echo_ms  = 0,
-        .frames_tx     = 0,
-        .frames_rx     = 0,
-    };
+    wtp_config_t cfg = CFG_INIT();
+    wtp_session_t wtp = WTP_INIT();
 
+    /* FIXME: i set debug option from config, before reading a config file... */
     CW_LOG_INIT("WTP", cfg.debug);
     if (wtp_config_load(&cfg) < 0)
         CW_LOG_W("cannot read /etc/config/capwap, using built-in defaults");
