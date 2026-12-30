@@ -4,7 +4,7 @@
 #include <libubus.h>
 #include <libubox/blobmsg.h>
 
-#include "platform.h"
+#include "openwrt.h"
 
 #define TX_POWER_SEEN 1
 #define LEVELS_SEEN   2

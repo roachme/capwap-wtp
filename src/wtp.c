@@ -16,7 +16,7 @@
 #include "../common/tap.h"
 #include "../libcapwap/include/capwap/capwap.h"
 #include "config.h"
-#include "platform/platform.h"
+#include "openwrt.h"
 
 /* Data-plane state of a WTP session (RFC 5415 §4.6.2). A WTP is Unbound before
  * the binding keep-alive succeeds, Bound once it does, and Dead after the

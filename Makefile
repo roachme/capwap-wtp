@@ -11,8 +11,8 @@ LIBCOMMON = $(BUILD_DIR)/libcommon.a
 
 PLATFORM ?= linux
 
-DEPS = $(wildcard src/*.h) $(wildcard src/platform/*.h)
-SRCS = $(wildcard src/*.c) src/platform/$(PLATFORM).c
+DEPS = $(wildcard src/*.h)
+SRCS = $(wildcard src/*.c)
 OBJS = $(SRCS:.c=.o)
 
 LDLIBS = -luci
