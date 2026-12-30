@@ -56,7 +56,7 @@ typedef enum data_state {
     DATA_DEAD,
 } data_state_t;
 
-typedef struct wtp_session {
+typedef struct wtp_ctx {
     capwap_state_t state;
     int            ctrl_sock;
     int            data_sock;
@@ -75,7 +75,7 @@ typedef struct wtp_session {
     int64_t        last_echo_ms;   /* monotonic ms control echo last succeeded */
     uint64_t       frames_tx;      /* broad: frames bridged WTP -> AC */
     uint64_t       frames_rx;      /* broad: frames bridged AC -> WTP */
-} wtp_session_t;
+} wtp_ctx_t;
 
 /* Monotonic clock in milliseconds (RFC 5415 timers). Consistent with ac.c. */
 static int64_t now_ms(void)
@@ -107,7 +107,7 @@ static bool rx_is_keepalive_reply(cw_buf_t *buf)
 }
 
 /* Send a control request and wait for its matching response */
-static int send_and_recv(wtp_session_t *wtp, cw_buf_t *tx,
+static int send_and_recv(wtp_ctx_t *wtp, cw_buf_t *tx,
         uint32_t expected_resp_type, cw_buf_t *rx_out,
         uint8_t *rx_storage, size_t rx_cap)
 {
@@ -152,7 +152,7 @@ static void init_control_packet(cw_buf_t *tx, uint32_t msg_type, uint8_t seq_num
     cw_ctrl_hdr_put(tx, &ctrl);
 }
 
-static capwap_state_t handle_sulking(wtp_session_t *wtp)
+static capwap_state_t handle_sulking(wtp_ctx_t *wtp)
 {
     /* RFC 5415 §4.8.5/§4.7.13: after MaxDiscoveries, ignore ACs for the
      * SilentInterval, then restart discovery from Idle. */
@@ -166,7 +166,7 @@ static capwap_state_t handle_sulking(wtp_session_t *wtp)
     return CW_STATE_IDLE;
 }
 
-static capwap_state_t handle_reset(wtp_session_t *wtp)
+static capwap_state_t handle_reset(wtp_ctx_t *wtp)
 {
     /* An orderly back-out of a failed session (RFC 5415 §4.8): return to
      * discovery after the silent interval rather than terminating the daemon. */
@@ -177,7 +177,7 @@ static capwap_state_t handle_reset(wtp_session_t *wtp)
     return CW_STATE_IDLE;
 }
 
-static capwap_state_t handle_discovery(wtp_session_t *wtp)
+static capwap_state_t handle_discovery(wtp_ctx_t *wtp)
 {
     cw_buf_t tx, rx;
     size_t ctrl_start;
@@ -242,7 +242,7 @@ static capwap_state_t handle_discovery(wtp_session_t *wtp)
     return CW_STATE_JOIN;
 }
 
-static capwap_state_t handle_join(wtp_session_t *wtp)
+static capwap_state_t handle_join(wtp_ctx_t *wtp)
 {
     cw_buf_t tx, rx;
     size_t ctrl_start;
@@ -327,7 +327,7 @@ static void fill_tx_power(cw_config_status_req_t *req)
     CW_LOG_I("radio 1 TX power %u dBm, %u levels reported", p.tx_power, p.num_levels);
 }
 
-static capwap_state_t handle_configure(wtp_session_t *wtp)
+static capwap_state_t handle_configure(wtp_ctx_t *wtp)
 {
     cw_buf_t tx, rx;
     size_t ctrl_start;
@@ -368,7 +368,7 @@ static capwap_state_t handle_configure(wtp_session_t *wtp)
 /*
  * Check and verify CAPWAP Data chennel before entering the RUN state.
  */
-static capwap_state_t handle_data_check(wtp_session_t *wtp)
+static capwap_state_t handle_data_check(wtp_ctx_t *wtp)
 {
     int dn = -1;
     cw_buf_t tx, rx;
@@ -416,7 +416,7 @@ static capwap_state_t handle_data_check(wtp_session_t *wtp)
 
 /* Send one control-channel Echo Request (send-only; the poll reader updates
  * last_echo_ms on the matching Echo Response). Returns 0, or -1 on send failure. */
-static int wtp_send_echo(wtp_session_t *wtp)
+static int wtp_send_echo(wtp_ctx_t *wtp)
 {
     cw_buf_t tx;
     size_t ctrl_start;
@@ -443,9 +443,9 @@ static int wtp_send_echo(wtp_session_t *wtp)
  *
  * Returns the next control-plane state (CW_STATE_RUN, or CW_STATE_RESET if a
  * control/data keep-alive stops being answered). */
-static void wtp_send_synthetic_frame(wtp_session_t *wtp);
+static void wtp_send_synthetic_frame(wtp_ctx_t *wtp);
 
-static capwap_state_t handle_run(wtp_session_t *wtp)
+static capwap_state_t handle_run(wtp_ctx_t *wtp)
 {
     int nfds = 0;
     struct pollfd pfd[3];
@@ -593,7 +593,7 @@ static capwap_state_t handle_run(wtp_session_t *wtp)
 }
 
 /* Synthetic demo frame used only when no tap is configured. */
-static void wtp_send_synthetic_frame(wtp_session_t *wtp)
+static void wtp_send_synthetic_frame(wtp_ctx_t *wtp)
 {
     uint8_t dummy_eth_frame[] = {
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, /* Dst MAC: Broadcast */
@@ -686,7 +686,7 @@ static int open_udp_client(const char *ip, uint16_t port, uint16_t src_port)
 int main(void)
 {
     wtp_config_t cfg = CFG_INIT();
-    wtp_session_t wtp = WTP_INIT();
+    wtp_ctx_t wtp = WTP_INIT();
 
     /* FIXME: i set debug option from config, before reading a config file... */
     CW_LOG_INIT("WTP", cfg.debug);
