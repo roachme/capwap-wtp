@@ -151,10 +151,10 @@ static capwap_state_t handle_reset(wtp_session_t *wtp)
 
 static capwap_state_t handle_discovery(wtp_session_t *wtp)
 {
-    uint8_t tx_buf[CW_PACKET_SIZE], rx_buf[CW_PACKET_SIZE];
     cw_buf_t tx, rx;
     size_t ctrl_start;
-
+    cw_discovery_resp_t resp;
+    uint8_t tx_buf[CW_PACKET_SIZE], rx_buf[CW_PACKET_SIZE];
     cw_discovery_req_t req = {
         .discovery_type    = CW_CTRL_MSG_DISCOVERY_REQ,
         .frame_tunnel_mode = 0x04,
@@ -198,7 +198,6 @@ static capwap_state_t handle_discovery(wtp_session_t *wtp)
         return CW_STATE_DISCOVERY;
     }
 
-    cw_discovery_resp_t resp;
     if (cw_discovery_response_get(&rx, &resp) < 0) {
         CW_LOG_E("Failed to parse Discovery Response");
         wtp->discovery_attempts++;
@@ -245,8 +244,7 @@ static capwap_state_t handle_join(wtp_session_t *wtp)
         .radios[0]   = { .radio_id = 1, .radio_type = 0x04 | 0x08 },
     };
 
-    const char *wtp_name = wtp->wtp_name[0] ? wtp->wtp_name : "WTP-AP-01";
-    snprintf(req.wtp_name, sizeof(req.wtp_name), "%s", wtp_name);
+    snprintf(req.wtp_name, sizeof(req.wtp_name), "%s", wtp->wtp_name);
     memcpy(req.session_id, wtp->session_id, CW_SESSION_ID_LEN);
 
     wtp->seq_num++;
@@ -278,9 +276,9 @@ static capwap_state_t handle_join(wtp_session_t *wtp)
 
 static void fill_tx_power(cw_config_status_req_t *req)
 {
+    int attempt;
     char ifname[16];
     wtp_radio_tx_power_t p;
-    int attempt;
 
     for (attempt = 0; attempt < TX_POWER_WAIT_SECONDS; attempt++) {
         if (wtp_radio_get_ifname(1, ifname, sizeof(ifname)) == 0 &&
@@ -309,10 +307,9 @@ static void fill_tx_power(cw_config_status_req_t *req)
 
 static capwap_state_t handle_configure(wtp_session_t *wtp)
 {
-    uint8_t tx_buf[CW_PACKET_SIZE], rx_buf[CW_PACKET_SIZE];
     cw_buf_t tx, rx;
     size_t ctrl_start;
-
+    cw_config_status_resp_t resp;
     cw_config_status_req_t req = {
         .statistics_timer = 120,
         .reboot_stats     = { .reboot_count = 1 },
@@ -320,6 +317,8 @@ static capwap_state_t handle_configure(wtp_session_t *wtp)
         .admin_states[0]  = { .radio_id = 1, .admin_state = 1 },
         .radios[0]        = { .radio_id = 1, .radio_type = 0x04 | 0x08 },
     };
+    uint8_t tx_buf[CW_PACKET_SIZE], rx_buf[CW_PACKET_SIZE];
+
     strncpy(req.ac_name, wtp->ac_name, sizeof(req.ac_name) - 1);
     fill_tx_power(&req);
 
@@ -333,7 +332,6 @@ static capwap_state_t handle_configure(wtp_session_t *wtp)
     if (send_and_recv(wtp, &tx, CW_CTRL_MSG_CONFIGURATION_STATUS_RES, &rx, rx_buf, sizeof(rx_buf)) < 0)
         return CW_STATE_RESET;
 
-    cw_config_status_resp_t resp;
     if (cw_config_status_resp_get(&rx, &resp) < 0) {
         CW_LOG_E("Failed to parse Config Status Response");
         return CW_STATE_RESET;
@@ -345,27 +343,31 @@ static capwap_state_t handle_configure(wtp_session_t *wtp)
     return CW_STATE_DATA_CHECK;
 }
 
+/*
+ * Check and verify CAPWAP Data chennel before entering the RUN state.
+ */
 static capwap_state_t handle_data_check(wtp_session_t *wtp)
 {
-    uint8_t tx_buf[CW_PACKET_SIZE], rx_buf[CW_PACKET_SIZE];
+    int dn = -1;
     cw_buf_t tx, rx;
     size_t ctrl_start;
+    uint8_t tx_buf[CW_PACKET_SIZE], rx_buf[CW_PACKET_SIZE];
 
     /* 1. Send Data Channel Keep-Alive (UDP 5247, K=1) and wait for AC echo */
     cw_buf_init(&tx, tx_buf, sizeof(tx_buf));
     cw_data_keepalive_put(&tx, wtp->session_id);
 
     CW_LOG_I("-> Sending Data Keep-Alive on UDP %d", CW_DATA_PORT);
+
     if (send(wtp->data_sock, tx.data, tx.offset, 0) != (ssize_t)tx.offset) {
         CW_LOG_E("data send");
         return CW_STATE_RESET;
     }
-
-    ssize_t dn = recv(wtp->data_sock, rx_buf, sizeof(rx_buf), 0);
-    if (dn <= 0) {
+    if ((dn = recv(wtp->data_sock, rx_buf, sizeof(rx_buf), 0)) <= 0) {
         CW_LOG_E("data keep-alive timeout");
         return CW_STATE_RESET;
     }
+
     CW_LOG_I("<- Received Data Keep-Alive reply (%zd bytes)", dn);
     wtp->last_ka_rx_ms = now_ms();
     wtp->data_state = DATA_BOUND;
@@ -394,9 +396,9 @@ static capwap_state_t handle_data_check(wtp_session_t *wtp)
  * last_echo_ms on the matching Echo Response). Returns 0, or -1 on send failure. */
 static int wtp_send_echo(wtp_session_t *wtp)
 {
-    uint8_t tx_buf[CW_PACKET_SIZE];
     cw_buf_t tx;
     size_t ctrl_start;
+    uint8_t tx_buf[CW_PACKET_SIZE];
 
     wtp->seq_num++;
     cw_buf_init(&tx, tx_buf, sizeof(tx_buf));
@@ -423,6 +425,8 @@ static void wtp_send_synthetic_frame(wtp_session_t *wtp);
 
 static capwap_state_t handle_run(wtp_session_t *wtp)
 {
+    int nfds = 0;
+    struct pollfd pfd[3];
     const int idl_ka_ms = 2000;          /* data keep-alive interval */
     const int data_dead_ms = 5000;       /* DataChannelDeadInterval */
     const int echo_interval_ms =
@@ -433,8 +437,7 @@ static capwap_state_t handle_run(wtp_session_t *wtp)
     wtp->last_echo_ms  = now_ms();
 
     while (1) {
-        struct pollfd pfd[3];
-        int nfds = 0;
+        nfds = 0;
         pfd[nfds++] = (struct pollfd){ .fd = wtp->ctrl_sock, .events = POLLIN };
         pfd[nfds++] = (struct pollfd){ .fd = wtp->data_sock, .events = POLLIN };
         if (wtp->tap_fd >= 0)
@@ -591,12 +594,14 @@ static void wtp_send_synthetic_frame(wtp_session_t *wtp)
 
 static int open_udp_client(const char *ip, uint16_t port, uint16_t src_port)
 {
+    int sock;
+    struct sockaddr_storage ss;
+    struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
     /* Dual-stack: choose the socket family from the address literal so the WTP
      * can talk to an IPv4 AC ("127.0.0.1") or an IPv6 AC ("::1"). */
     int family = (strchr(ip, ':') != NULL) ? AF_INET6 : AF_INET;
 
-    int sock = socket(family, SOCK_DGRAM, 0);
-    if (sock < 0)
+    if ((sock = socket(family, SOCK_DGRAM, 0)) < 0)
         return -1;
 
     /* Bind an explicit local source port when requested, so two WTPs on the
@@ -625,10 +630,8 @@ static int open_udp_client(const char *ip, uint16_t port, uint16_t src_port)
         }
     }
 
-    struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
-    struct sockaddr_storage ss;
     memset(&ss, 0, sizeof(ss));
     socklen_t addrlen;
     if (family == AF_INET6) {
@@ -660,32 +663,14 @@ static int open_udp_client(const char *ip, uint16_t port, uint16_t src_port)
 
 int main(void)
 {
-    /* Runtime settings come from /etc/config/capwap (UCI), so one binary runs
-     * on a host, in Docker, or on OpenWrt without a rebuild. */
-    wtp_config_t cfg;
-    int cfg_rc = wtp_config_load(&cfg);
-    CW_LOG_INIT("WTP");
-    cw_log_set_debug(cfg.debug);
-    if (cfg_rc < 0)
-        CW_LOG_W("cannot read /etc/config/capwap, using built-in defaults");
-
-    const char *ac_ip = cfg.ac_ip;
-    int  ac_port = cfg.ac_port;
-
-    CW_LOG_I("Connecting to AC %s:%d", ac_ip, ac_port);
-
-    int ctrl_sock = open_udp_client(ac_ip, ac_port, 0);
-    int data_sock = open_udp_client(ac_ip, cfg.data_port, 0);
-
-    if (ctrl_sock < 0 || data_sock < 0) {
-        CW_LOG_E("socket setup");
-        if (ctrl_sock >= 0) close(ctrl_sock);
-        if (data_sock >= 0) close(data_sock);
-        return 1;
-    }
+    wtp_config_t cfg = {
+        .debug = true,
+        .ctrl_port = CW_CTRL_UDP_PORT,
+        .data_port = CW_DATA_UDP_PORT,
+    };
     wtp_session_t wtp = {
-        .ctrl_sock     = ctrl_sock,
-        .data_sock     = data_sock,
+        .ctrl_sock     = -1,
+        .data_sock     = -1,
         .tap_fd        = -1,
         .state         = CW_STATE_START,
         .seq_num       = 0,
@@ -698,6 +683,22 @@ int main(void)
         .frames_tx     = 0,
         .frames_rx     = 0,
     };
+
+    CW_LOG_INIT("WTP", cfg.debug);
+    if (wtp_config_load(&cfg) < 0)
+        CW_LOG_W("cannot read /etc/config/capwap, using built-in defaults");
+
+    CW_LOG_I("Connecting to AC %s:%d", cfg.ac_ip, cfg.ctrl_port);
+
+    if ((wtp.ctrl_sock = open_udp_client(cfg.ac_ip, cfg.ctrl_port, 0)) < 0) {
+        CW_LOG_E("Failed to create control socket");
+        return 1;
+    }
+    if ((wtp.data_sock = open_udp_client(cfg.ac_ip, cfg.data_port, 0)) < 0) {
+        CW_LOG_E("Failed to create data socket");
+        return 1;
+    }
+
     snprintf(wtp.wtp_name, sizeof(wtp.wtp_name), "%s", cfg.wtp_name);
     /* Session ID must be unique per WTP so the AC can tell keep-alives apart
      * and bind each data flow to the right peer. Derived from the WTP id (last
@@ -754,14 +755,14 @@ int main(void)
             case CW_STATE_DTLS_TEARDOWN:
             default:
                 CW_LOG_E("State machine reset/error, exiting.");
-                close(ctrl_sock);
-                close(data_sock);
+                close(wtp.ctrl_sock);
+                close(wtp.data_sock);
                 if (wtp.tap_fd >= 0) close(wtp.tap_fd);
                 return 1;
         }
     }
-    close(ctrl_sock);
-    close(data_sock);
+    close(wtp.ctrl_sock);
+    close(wtp.data_sock);
     if (wtp.tap_fd >= 0) close(wtp.tap_fd);
     return 0;
 }

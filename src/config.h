@@ -7,7 +7,7 @@
 
 typedef struct {
     char     ac_ip[64];
-    int      ac_port;
+    int      ctrl_port;
     int      data_port;
     char     wtp_name[32];
     uint8_t  wtp_id;

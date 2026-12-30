@@ -38,15 +38,17 @@ static bool opt_bool(struct uci_context *ctx, struct uci_section *s, const char 
 
 int wtp_config_load(wtp_config_t *cfg)
 {
+
+    struct uci_context *ctx = NULL;
+
     memset(cfg, 0, sizeof(*cfg));
     snprintf(cfg->ac_ip, sizeof(cfg->ac_ip), "%s", "127.0.0.1");
-    cfg->ac_port = CW_CTRL_PORT;
+    cfg->ctrl_port = CW_CTRL_PORT;
     cfg->data_port = CW_DATA_PORT;
     snprintf(cfg->wtp_name, sizeof(cfg->wtp_name), "%s", "WTP-AP-01");
     cfg->wtp_id = 1;
 
-    struct uci_context *ctx = uci_alloc_context();
-    if (!ctx)
+    if (!(ctx = uci_alloc_context()))
         return -1;
 
     struct uci_package *pkg = NULL;
@@ -57,7 +59,7 @@ int wtp_config_load(wtp_config_t *cfg)
 
     struct uci_section *s = uci_lookup_section(ctx, pkg, CW_UCI_SECTION);
     opt_copy(ctx, s, "ac_address", cfg->ac_ip, sizeof(cfg->ac_ip));
-    cfg->ac_port  = (int)opt_long(ctx, s, "control_port", cfg->ac_port);
+    cfg->ctrl_port  = (int)opt_long(ctx, s, "control_port", cfg->ctrl_port);
     cfg->data_port = (int)opt_long(ctx, s, "data_port", cfg->data_port);
     opt_copy(ctx, s, "name", cfg->wtp_name, sizeof(cfg->wtp_name));
     cfg->wtp_id   = (uint8_t)opt_long(ctx, s, "id", cfg->wtp_id);
