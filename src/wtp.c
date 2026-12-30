@@ -685,7 +685,7 @@ static int open_udp_client(const char *ip, uint16_t port, uint16_t src_port)
 
 int main(void)
 {
-    wtp_config_t cfg = CFG_INIT();
+    wtp_cfg_t cfg = CFG_INIT();
     wtp_ctx_t wtp = WTP_INIT();
 
     /* FIXME: i set debug option from config, before reading a config file... */

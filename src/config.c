@@ -36,7 +36,7 @@ static bool opt_bool(struct uci_context *ctx, struct uci_section *s, const char 
     return v && (strcmp(v, "1") == 0 || strcmp(v, "on") == 0 || strcmp(v, "true") == 0);
 }
 
-int wtp_config_load(wtp_config_t *cfg)
+int wtp_config_load(wtp_cfg_t *cfg)
 {
 
     struct uci_context *ctx = NULL;
