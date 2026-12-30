@@ -735,6 +735,18 @@ int main(void)
             case CW_STATE_DISCOVERY:
                 wtp.state = handle_discovery(&wtp);
                 break;
+            case CW_STATE_SULKING:
+                wtp.state = handle_sulking(&wtp);
+                break;
+            case CW_STATE_DTLS_SETUP:
+                CW_LOG_E("CW_STATE_DTLS_SETUP: not supported state");
+                break;
+            case CW_STATE_AUTHORIZE:
+                CW_LOG_E("CW_STATE_AUTHORIZE: not supported state");
+                break;
+            case CW_STATE_DTLS_CONNECT:
+                CW_LOG_E("CW_STATE_DTLS_CONNECT: not supported state");
+                break;
             case CW_STATE_JOIN:
                 wtp.state = handle_join(&wtp);
                 break;
@@ -747,18 +759,17 @@ int main(void)
             case CW_STATE_RUN:
                 wtp.state = handle_run(&wtp);
                 break;
-            case CW_STATE_SULKING:
-                wtp.state = handle_sulking(&wtp);
+            case CW_STATE_IMAGE_DATA:
+                CW_LOG_E("CW_STATE_IMAGE_DATA: not supported state");
                 break;
             case CW_STATE_RESET:
                 wtp.state = handle_reset(&wtp);
                 break;
-            case CW_STATE_IMAGE_DATA:
-            case CW_STATE_DTLS_SETUP:
-            case CW_STATE_AUTHORIZE:
-            case CW_STATE_DTLS_CONNECT:
             case CW_STATE_DTLS_TEARDOWN:
+                CW_LOG_E("CW_STATE_DTLS_TEARDOWN: not supported state");
+                break;
             default:
+                /* TODO: should WTP daemon exit in this case?.. */
                 CW_LOG_E("State machine reset/error, exiting.");
                 close(wtp.ctrl_sock);
                 close(wtp.data_sock);
