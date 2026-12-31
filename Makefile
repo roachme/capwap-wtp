@@ -36,7 +36,7 @@ $(LIBCOMMON): | $(BUILD_DIR)
 	$(MAKE) -C common
 
 %.o: %.c $(DEPS)
-	$(CC) $(CFLAGS) -DVERSION=\"$(VERSION)\" -DPWDFILE=\"$(PWDFILE)\" -c -o $@ $<
+	$(CC) $(CFLAGS) $(CPPFLAGS) -DVERSION=\"$(VERSION)\" -DPWDFILE=\"$(PWDFILE)\" -c -o $@ $<
 
 $(BUILD_DIR)/$(PROGRAM): $(OBJS) $(LIBCAPWAP) $(LIBCOMMON) | $(BUILD_DIR)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBCAPWAP) $(LIBCOMMON) $(LDLIBS)
