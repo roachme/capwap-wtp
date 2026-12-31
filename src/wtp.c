@@ -288,7 +288,7 @@ static capwap_state_t handle_join(wtp_ctx_t *wtp)
     if (send_and_recv(wtp, &tx, CW_CTRL_MSG_JOIN_RES, &rx, rx_buf, sizeof(rx_buf)) < 0)
         return CW_STATE_RESET;
 
-    if (cw_join_response_get(&rx, &resp) < 0 || resp.result_code != 0) {
+    if (cw_join_response_get(&rx, &resp) < 0 || resp.result_code != CW_RESULT_SUCCESS) {
         CW_LOG_E("Join failed (result=%u)", resp.result_code);
         return CW_STATE_RESET;
     }
@@ -404,7 +404,7 @@ static capwap_state_t handle_data_check(wtp_ctx_t *wtp)
 
     /* 2. Send Change State Event Request (UDP 5246) */
     cw_change_state_event_req_t req = {
-        .result_code = 0,
+        .result_code = CW_RESULT_SUCCESS,
         .radio_count = 1,
         .radios[0]   = { .radio_id = 1, .state = 1, .cause = 0 },
     };
