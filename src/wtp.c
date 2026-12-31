@@ -60,6 +60,8 @@ typedef struct wtp_ctx {
     capwap_state_t state;
     int            ctrl_sock;
     int            data_sock;
+    int            event_sock;     /* For WTP event requests.
+                                    * TODO: RFC 5415 mandates that WTP Event Request is sent over the exact same Control Channel....*/
     int            tap_fd;         /* -1 if no WTP-side TAP configured (synthetic mode) */
     uint8_t        seq_num;
     uint8_t        echo_interval;
@@ -296,6 +298,12 @@ static capwap_state_t handle_join(wtp_ctx_t *wtp)
     return CW_STATE_CONFIGURE;
 }
 
+/* @brief
+ *
+ * @details Used during radio discovery and configuration
+ *
+ * @param req[in,out] Configuration status request struct
+ * */
 static void fill_tx_power(cw_config_status_req_t *req)
 {
     int attempt;
@@ -448,6 +456,7 @@ static void wtp_send_synthetic_frame(wtp_ctx_t *wtp);
 static capwap_state_t handle_run(wtp_ctx_t *wtp)
 {
     int nfds = 0;
+    ssize_t nbytes = -1;
     struct pollfd pfd[3];
     const int idl_ka_ms = 2000;          /* data keep-alive interval */
     const int data_dead_ms = 5000;       /* DataChannelDeadInterval */
@@ -459,7 +468,9 @@ static capwap_state_t handle_run(wtp_ctx_t *wtp)
     wtp->last_echo_ms  = now_ms();
 
     while (1) {
-        nfds = 0;
+        /* TODO: maybe it's better to use constant macro?  */
+        nfds = 0; /* Reset number of FD for poll. */
+
         pfd[nfds++] = (struct pollfd){ .fd = wtp->ctrl_sock, .events = POLLIN };
         pfd[nfds++] = (struct pollfd){ .fd = wtp->data_sock, .events = POLLIN };
         if (wtp->tap_fd >= 0)
@@ -472,14 +483,15 @@ static capwap_state_t handle_run(wtp_ctx_t *wtp)
         int64_t now = now_ms();
 
         /* Control socket: handle an incoming Echo Response / control packet. */
+        /* TODO: should i place WTP EVENT REQ here as well? */
         if (pr > 0 && (pfd[0].revents & POLLIN)) {
+            cw_buf_t rx;
+            cw_hdr_t hdr;
+            cw_ctrl_hdr_t ctrl;
             uint8_t rx_buf[CW_PACKET_SIZE];
-            ssize_t n = recv(wtp->ctrl_sock, rx_buf, sizeof(rx_buf), 0);
-            if (n > 0) {
-                cw_buf_t rx;
-                cw_buf_init(&rx, rx_buf, (size_t)n);
-                cw_hdr_t hdr;
-                cw_ctrl_hdr_t ctrl;
+
+            if ((nbytes = recv(wtp->ctrl_sock, rx_buf, sizeof(rx_buf), 0)) > 0) {
+                cw_buf_init(&rx, rx_buf, (size_t)nbytes);
                 if (cw_hdr_get(&rx, &hdr) == 0 && cw_ctrl_hdr_get(&rx, &ctrl) == 0) {
                     if (ctrl.msg_type == CW_CTRL_MSG_ECHO_RES) {
                         wtp->last_echo_ms = now_ms();
@@ -589,6 +601,13 @@ static capwap_state_t handle_run(wtp_ctx_t *wtp)
             wtp->data_state = DATA_DEAD;
             return CW_STATE_RESET;
         }
+
+        /* Check for input from ubus/hostapd to know stuff like
+         * 1. A client got disconnected
+         * 2. Report statistics, alerts, errors
+         * 3. WTP Radio statistics
+         * 4. WTP Reboot statistics, etc
+         * This way we implement CW_CTRL_MSG_WTP_EVENT_REQ */
     }
 }
 
