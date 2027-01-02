@@ -4,9 +4,9 @@
 #include <uci.h>
 
 #include "config.h"
+#include "../libcapwap/include/capwap/capwap.h"
 
 #define CW_CTRL_PORT    5246
-#define CW_DATA_PORT    5247
 #define CW_UCI_PACKAGE "capwap-wtp"
 #define CW_UCI_SECTION "main"
 
@@ -43,8 +43,8 @@ int wtp_config_load(wtp_cfg_t *cfg)
 
     memset(cfg, 0, sizeof(*cfg));
     snprintf(cfg->ac_ip, sizeof(cfg->ac_ip), "%s", "127.0.0.1");
-    cfg->ctrl_port = CW_CTRL_PORT;
-    cfg->data_port = CW_DATA_PORT;
+    cfg->ctrl_port = CW_CTRL_UDP_PORT;
+    cfg->data_port = CW_DATA_UDP_PORT;
     snprintf(cfg->wtp_name, sizeof(cfg->wtp_name), "%s", "WTP-AP-01");
     cfg->wtp_id = 1;
 

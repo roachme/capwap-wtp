@@ -387,7 +387,7 @@ static capwap_state_t handle_data_check(wtp_ctx_t *wtp)
     cw_buf_init(&tx, tx_buf, sizeof(tx_buf));
     cw_data_keepalive_put(&tx, wtp->session_id);
 
-    CW_LOG_I("-> Sending Data Keep-Alive on UDP %d", CW_DATA_PORT);
+    CW_LOG_I("-> Sending Data Keep-Alive on UDP %d", CW_DATA_UDP_PORT);
 
     if (send(wtp->data_sock, tx.data, tx.offset, 0) != (ssize_t)tx.offset) {
         CW_LOG_E("data send");
